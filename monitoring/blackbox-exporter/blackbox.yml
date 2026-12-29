@@ -1,0 +1,15 @@
+# Blackbox Exporter 설정 (외부 운영 URL HTTP/HTTPS 헬스체크)
+modules:
+  http_2xx:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200]
+      follow_redirects: true
+      preferred_ip_protocol: "ip4"
+      ip_protocol_fallback: true
+      fail_if_not_ssl: true
+      tls_config:
+        insecure_skip_verify: false

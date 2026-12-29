@@ -1,0 +1,26 @@
+# Secrets
+.env
+*.env
+!.env.example
+
+# TLS private keys and generated certs
+nginx/certs/*.key
+nginx/certs/*.crt
+nginx/certs/*.pem
+
+# Database backups & runtime dumps
+backups/
+*.sql.gz
+*.dump
+
+# Local runtime overrides & alertmanager secrets
+docker-compose.override.yml
+monitoring/alertmanager/secrets/
+
+# Python / OS / Editor
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
+Thumbs.db

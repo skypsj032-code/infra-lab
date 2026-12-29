@@ -1,0 +1,149 @@
+# Prometheus 경보 규칙 (api/main.py 메트릭 계약 기준)
+# 사용 메트릭: up, db_up, http_requests_total, http_request_duration_seconds_bucket
+groups:
+  - name: infra-lab-availability
+    interval: 15s
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "API 스크랩 중단 (up == 0)"
+          description: "{{ $labels.instance }}의 /metrics 수집이 30초 이상 실패했습니다. 컨테이너 상태와 네트워크를 확인하세요."
+
+      - alert: DatabaseDown
+        expr: db_up{job="api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: db
+        annotations:
+          summary: "PostgreSQL 연결 불가 (db_up == 0)"
+          description: "FastAPI가 PostgreSQL(SELECT 1) 연결에 30초 이상 실패했습니다. `docker compose ps db` 및 DB 로그를 확인하세요."
+
+  - name: infra-lab-errors-and-latency
+    interval: 15s
+    rules:
+      - alert: ApiHigh5xxErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="api",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total{job="api"}[5m])), 0.001)
+          ) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "API 5xx 에러율 5% 초과"
+          description: "최근 5분간 5xx 에러 비율이 {{ $value | humanizePercentage }}입니다. API 및 DB 오류 로그를 점검하세요."
+
+      - alert: ApiHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="api"}[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "API p95 응답 지연 (0.5초 초과)"
+          description: "최근 5분간 p95 응답 시간이 {{ $value | printf \"%.3f\" }}초입니다. DB 쿼리/연결 지연과 부하를 확인하세요."
+
+      - alert: ApiHighLatencyAvg
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_sum{job="api"}[5m]))
+            /
+            clamp_min(sum(rate(http_request_duration_seconds_count{job="api"}[5m])), 0.001)
+          ) > 0.3
+        for: 2m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "API 평균 응답 지연 (0.3초 초과)"
+          description: "최근 5분간 평균 응답 시간이 {{ $value | printf \"%.3f\" }}초입니다."
+
+      # API 단 4xx/429 감지 (Nginx 단 429는 아래 NginxRateLimit429Surge에서 별도 감지)
+      - alert: Api4xxOr429Surge
+        expr: |
+          (
+            sum(rate(http_requests_total{job="api",status=~"429|4.."}[2m]))
+            /
+            clamp_min(sum(rate(http_requests_total{job="api"}[2m])), 0.001)
+          ) > 0.20
+          and sum(rate(http_requests_total{job="api"}[2m])) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "API 4xx/429 응답 급증 (20% 초과)"
+          description: "최근 2분간 4xx/429 비율이 {{ $value | humanizePercentage }}입니다. 비정상 요청/Rate Limit 유발 여부를 확인하세요."
+
+      - alert: Api429RateLimitDetected
+        expr: sum(increase(http_requests_total{job="api",status="429"}[2m])) >= 5
+        for: 30s
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "API 429(Too Many Requests) 감지"
+          description: "최근 2분간 429 응답이 {{ $value | printf \"%.0f\" }}건 발생했습니다."
+
+      - alert: NginxRateLimit429Surge
+        expr: sum(increase(nginx_http_response_count_total{job="nginx",status="429"}[2m])) >= 5
+        for: 15s
+        labels:
+          severity: warning
+          service: nginx
+        annotations:
+          summary: "Nginx 단 Rate Limit(429) 급증 감지"
+          description: "최근 2분간 Nginx L7 프록시에서 429 응답이 {{ $value | printf \"%.0f\" }}건 발생했습니다."
+
+  - name: infra-lab-external-probes
+    interval: 30s
+    rules:
+      - alert: ExternalUrlDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "외부 운영 URL 장애 ({{ $labels.target_name }})"
+          description: "{{ $labels.target_name }} ({{ $labels.instance }}) 헬스체크가 1분 이상 실패했습니다."
+
+      - alert: BlackboxProbeTargetScrapeDown
+        expr: up{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: blackbox
+        annotations:
+          summary: "Blackbox Exporter 스크랩 중단 (up == 0)"
+          description: "{{ $labels.instance }}에 대한 Blackbox Exporter 프로브 스크랩이 1분 이상 실패했습니다."
+
+      - alert: ExternalUrlHighLatency
+        expr: probe_duration_seconds{job="blackbox-http"} > 2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "외부 운영 URL 응답 지연 ({{ $labels.target_name }})"
+          description: "{{ $labels.target_name }} ({{ $labels.instance }}) 응답 시간이 {{ $value | printf \"%.3f\" }}초로 2초를 초과했습니다."
+
+      - alert: ExternalUrlSslCertExpiringSoon
+        expr: probe_success{job="blackbox-http"} == 1 and (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 14
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "외부 운영 URL TLS 인증서 만료 임박 ({{ $labels.target_name }})"
+          description: "{{ $labels.target_name }} ({{ $labels.instance }}) TLS 인증서 잔여 기간이 {{ $value | printf \"%.1f\" }}일입니다."

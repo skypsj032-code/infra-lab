@@ -1,0 +1,38 @@
+# Alertmanager 설정 (웹훅 경보 수신)
+# 보안 주의:
+# - 이 파일에는 실제 Slack/Discord/Teams 웹훅 URL, 토큰, 비밀번호를 절대 하드코딩하지 마세요.
+# - Alertmanager v0.27은 설정 YAML 내 환경변수(${ALERT_WEBHOOK_URL}) 치환을 기본 지원하지 않습니다.
+# - 실제 운영/외부 웹훅 연동 시에는 배포 스크립트에서 envsubst로 별도 런타임 파일을 생성하거나,
+#   Git 추적에서 제외된 시크릿 파일을 마운트(예: url_file)하여 사용하세요.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "webhook-local-default"
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 30m
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: "webhook-local-default"
+      repeat_interval: 10m
+
+inhibit_rules:
+  # API 자체가 다운(ApiDown)되었을 때는 파생 경보(에러율·지연·DB 연결 등) 중복 알림 억제
+  - source_matchers:
+      - alertname="ApiDown"
+    target_matchers:
+      - service="api"
+      - alertname!="ApiDown"
+    equal: ["instance"]
+
+receivers:
+  - name: "webhook-local-default"
+    webhook_configs:
+      # 기본 로컬/더미 수신 URL (.env.example의 ALERT_WEBHOOK_URL 기본값과 동일)
+      # 실제 수신 서버가 없으면 Alertmanager 로그에 전송 실패가 기록되지만 UI/상태 확인에는 영향 없음
+      - url: "http://127.0.0.1:18080/webhook"
+        send_resolved: true
+        max_alerts: 20

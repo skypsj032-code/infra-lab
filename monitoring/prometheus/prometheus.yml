@@ -1,0 +1,98 @@
+# Prometheus 설정 (인프라 랩 3단계: 실시간 관제 & 경보)
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    env: "infra-lab"
+    project: "three-tier-lab"
+
+# 경보 규칙 파일 (docker-compose.yml 마운트 경로와 일치)
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+# Alertmanager 연동
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "alertmanager:9093"
+
+# 스크랩 대상 정의
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets:
+          - "localhost:9090"
+
+  - job_name: "api"
+    metrics_path: /metrics
+    scrape_interval: 10s
+    scrape_timeout: 5s
+    static_configs:
+      - targets:
+          - "api:8000"
+        labels:
+          service: "fastapi"
+          tier: "application"
+
+  - job_name: "nginx"
+    metrics_path: /metrics
+    scrape_interval: 10s
+    scrape_timeout: 5s
+    static_configs:
+      - targets:
+          - "nginxlog-exporter:4040"
+        labels:
+          service: "nginx"
+          tier: "edge"
+
+  - job_name: "blackbox-http"
+    metrics_path: /probe
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - "https://logosbox-search-trends.search-trends.workers.dev/v1/trends"
+        labels:
+          service: "logoson"
+          target_name: "로고스온 검색순위 API"
+          tier: "external"
+      - targets:
+          - "https://skypsj032-code.github.io/LogosON/pwa/"
+        labels:
+          service: "logoson"
+          target_name: "로고스온 PWA 웹앱"
+          tier: "external"
+      - targets:
+          - "https://skypsj032-code.github.io/LogosON/update.json"
+        labels:
+          service: "logoson"
+          target_name: "로고스온 업데이트 JSON"
+          tier: "external"
+      - targets:
+          - "https://talent-wallet-db.search-trends.workers.dev/"
+        labels:
+          service: "talent-wallet"
+          target_name: "달란트 지갑 메인"
+          tier: "external"
+      - targets:
+          - "https://talent-wallet-db.search-trends.workers.dev/board/data"
+        labels:
+          service: "talent-wallet"
+          target_name: "달란트 지갑 D1 API"
+          tier: "external"
+      - targets:
+          - "https://skypsj032-code.github.io/talent-wallet/"
+        labels:
+          service: "talent-wallet"
+          target_name: "달란트 지갑 랜딩(Pages)"
+          tier: "external"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"

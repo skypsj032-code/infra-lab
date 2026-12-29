@@ -1,0 +1,15 @@
+# Grafana 대시보드 자동 프로비저닝
+# docker-compose.yml이 ./monitoring/grafana/provisioning 전체를 마운트하므로 JSON도 같은 폴더에 배치합니다.
+apiVersion: 1
+
+providers:
+  - name: "infra-lab-dashboards"
+    orgId: 1
+    folder: "Infra Lab"
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false
